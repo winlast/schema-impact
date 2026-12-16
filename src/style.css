@@ -89,6 +89,19 @@ button { border-radius: 8px; padding: 8px 13px; font-size: .89rem; font-weight: 
 table { border-collapse: collapse; width: 100%; text-align: left; }
 th, td { padding: 8px; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 650; }
+.table-comparison { margin: 12px 0 16px; }
+.table-switch { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 10px; }
+.table-switch button[aria-pressed=true] { color: var(--blue); background: #eaf1ff; border-color: #6b8bd7; }
+.snapshot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.snapshot { min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.snapshot h4 { display: flex; justify-content: space-between; gap: 5px; align-items: baseline; margin: 0; padding: 8px 10px; background: #edf3ff; border-radius: 9px 9px 0 0; }
+.snapshot h4 span { font-size: .77rem; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.snapshot .table-wrap { margin: 0; }
+.snapshot th, .snapshot td { padding: 5px 6px; font-size: .78rem; white-space: nowrap; }
+.snapshot tbody tr:last-child td { border-bottom: 0; }
+.snapshot-change { background: #fff1d6; }
+.snapshot p { margin: 0; padding: 12px 10px; }
+.empty-snapshot { color: var(--red); }
 code, pre, textarea { font-family: Consolas, monospace; }
 pre { background: var(--navy); color: #e4edff; border-radius: 9px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; font-size: .88rem; }
 details { margin-top: 7px; }
@@ -127,4 +140,5 @@ textarea { display: block; margin: 5px 0 10px; resize: vertical; font-size: .88r
   .tabs button { padding: 7px 8px; }
   .dependencies > div { grid-template-columns: 1fr auto 1fr; }
   .dependencies small { grid-column: 1 / -1; }
+  .snapshot-grid { grid-template-columns: 1fr; }
 }

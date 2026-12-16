@@ -23,8 +23,9 @@ WHERE ${november}
   AND status = 'delivered'`;
 const total = `SELECT sum(amount)::integer AS value
 FROM orders WHERE ${november}`;
+const totalWitness = `SELECT id, amount, status FROM orders WHERE ${november}`;
 const count = "SELECT count(status)::integer AS value FROM delivery_feed";
-const statusEvidence = "SELECT id, status FROM orders ORDER BY id";
+const statusEvidence = "SELECT id, amount, status, shipped_on::text AS shipped_on FROM orders ORDER BY id";
 const statusMigration = `ALTER TABLE orders ALTER COLUMN status SET DEFAULT 'pending';
 UPDATE orders SET status = CASE status
   WHEN 'delivered' THEN 'delivered_full'
@@ -53,7 +54,7 @@ export const scenarios = [
           { title: 'Учитывать только полную поставку', sql: replace(full, "status = 'delivered_full'"), witness: replace(witness, "status = 'delivered_full'") }
         ]
       },
-      { id: 'total', title: 'Все заказы за ноябрь', unit: '₽', sql: total, contract: 'same' }
+      { id: 'total', title: 'Все заказы за ноябрь', unit: '₽', sql: total, witness: totalWitness, contract: 'same' }
     ]
   },
   {
@@ -63,11 +64,12 @@ export const scenarios = [
     contract: 'Переименование сохраняет количество записей в журнале поставок.',
     seed,
     migration: 'ALTER VIEW delivery_feed RENAME COLUMN status TO fulfillment_status;',
+    statusEvidence,
     column: 'status',
     reports: [
       { id: 'count', title: 'Записей в журнале поставок', unit: 'зап.', sql: count, contract: 'same',
         candidates: [{ title: 'Обновить имя поля в запросе', sql: count.replace('count(status)', 'count(fulfillment_status)') }] },
-      { id: 'total', title: 'Все заказы за ноябрь', unit: '₽', sql: total, contract: 'same' }
+      { id: 'total', title: 'Все заказы за ноябрь', unit: '₽', sql: total, witness: totalWitness, contract: 'same' }
     ]
   },
   {

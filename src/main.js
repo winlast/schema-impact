@@ -17,6 +17,7 @@ let worker = null;
 let timeout = null;
 let selected = 0;
 let tab = 'summary';
+let tableMode = 'source';
 let state = 'idle';
 let failure = '';
 let answer = null;
@@ -76,7 +77,7 @@ function render() {
       <label for="contract">Бизнес-правило</label><input id="contract" value="${esc(current.contract)}" required maxlength="500">
       <label for="migration">Миграция SQL</label><textarea id="migration" rows="6" required maxlength="24000" spellcheck="false">${esc(current.migration)}</textarea>
       <label for="seed">Исходная схема и данные</label><textarea id="seed" rows="5" required maxlength="32000" spellcheck="false">${esc(current.seed)}</textarea>
-      <label for="statusEvidence">Запрос статусов в исходной таблице (необязательно)</label><textarea id="statusEvidence" rows="2" maxlength="4000" spellcheck="false">${esc(current.statusEvidence)}</textarea>
+      <label for="statusEvidence">Запрос строк исходной таблицы (необязательно)</label><textarea id="statusEvidence" rows="2" maxlength="4000" spellcheck="false">${esc(current.statusEvidence)}</textarea>
       <label for="reports">Отчёты и варианты исправлений (JSON)</label><textarea id="reports" rows="6" required maxlength="32000" spellcheck="false">${esc(JSON.stringify(current.reports, null, 2))}</textarea>
       <div class="tools"><button class="primary" type="submit">Проверить свой сценарий</button><button class="secondary" type="button" data-action="download-input">Скачать входные данные</button></div>
       <label class="file-label">Загрузить сохранённый сценарий <input id="import-input" type="file" accept=".json,application/json"></label>
@@ -141,10 +142,50 @@ function tabContent() {
   return `${picker}<h3>Доказательства по отчёту</h3>
     ${[report.before, report.after].filter(s => s.error || s.witnessError)
       .map(s => `<p class="error-text"><code>${esc(s.error?.code)}</code> ${esc((s.error ?? s.witnessError).message)}</p>`).join('')}
+    ${comparisonTables(report)}
     ${rowEvidence(report)}
-    ${result.statuses && current.statusEvidence ? `<details><summary>SQL проверки исходных статусов</summary><pre>${esc(current.statusEvidence)}</pre></details>` : ''}
+    ${result.statuses && current.statusEvidence ? `<details><summary>SQL чтения исходной таблицы</summary><pre>${esc(current.statusEvidence)}</pre></details>` : ''}
     <details open><summary>SQL отчёта</summary><pre>${esc(report.sql)}</pre></details>
     <details><summary>SQL миграции</summary><pre>${esc(current.migration)}</pre></details>`;
+}
+
+function comparisonTables(report) {
+  const views = [
+    { id: 'source', label: 'Исходная таблица', rows: result.statuses },
+    { id: 'report', label: 'Строки отчёта', rows: { before: report.before.rows, after: report.after.rows } }
+  ].filter(view => view.rows && (view.rows.before || view.rows.after));
+  const view = views.find(view => view.id === tableMode) ?? views[0];
+  if (!view) return '';
+
+  const hasAmount = [...(view.rows.before ?? []), ...(view.rows.after ?? [])].some(row => row.amount != null);
+  const hasDate = [...(view.rows.before ?? []), ...(view.rows.after ?? [])].some(row => row.shipped_on);
+  return `<section class="table-comparison" aria-label="Таблицы до и после">
+    ${views.length > 1 ? `<div class="table-switch" aria-label="Источник строк">${views.map(option =>
+      `<button class="secondary" data-table="${option.id}" aria-pressed="${view.id === option.id}">${option.label}</button>`).join('')}</div>` : ''}
+    <div class="snapshot-grid">${snapshotTable(view, 'before', 'До миграции', report, hasAmount, hasDate)}
+    ${snapshotTable(view, 'after', 'После миграции', report, hasAmount, hasDate)}</div>
+  </section>`;
+}
+
+function snapshotTable(view, phase, heading, report, hasAmount, hasDate) {
+  const rows = view.rows[phase];
+  const opposite = new Map((view.rows[phase === 'before' ? 'after' : 'before'] ?? []).map(row => [row.id, row]));
+  const membership = report[phase].rows && new Set(report[phase].rows.map(row => row.id));
+  return `<section class="snapshot" aria-label="${view.label}: ${heading.toLowerCase()}">
+    <h4>${heading}${rows ? ` <span>Строк: ${rows.length}</span>` : ''}</h4>
+    ${rows === null ? '<p class="muted">Строки отчёта недоступны.</p>' : rows.length === 0 ? '<p class="empty-snapshot">В отчёт не вошёл ни один заказ.</p>' :
+      `<div class="table-wrap"><table aria-label="${view.label}: ${heading.toLowerCase()}">
+        <thead><tr><th>Заказ</th>${hasAmount ? '<th>Сумма</th>' : ''}<th>Статус</th>${hasDate ? '<th>Дата</th>' : ''}
+          ${view.id === 'source' && membership ? '<th>В отчёте</th>' : ''}</tr></thead>
+        <tbody>${rows.map(row => {
+          const other = opposite.get(row.id);
+          const changed = !other || row.status !== other.status || row.amount !== other.amount || row.shipped_on !== other.shipped_on;
+          return `<tr${changed ? ' class="snapshot-change"' : ''}><td>#${row.id}</td>
+          ${hasAmount ? `<td class="snapshot-money">${esc(money(row.amount, report.unit === 'зап.' ? '₽' : report.unit))}</td>` : ''}
+          <td><code>${esc(row.status)}</code></td>${hasDate ? `<td><time datetime="${esc(row.shipped_on)}">${esc(row.shipped_on)}</time></td>` : ''}
+          ${view.id === 'source' && membership ? `<td>${membership.has(row.id) ? '<strong>Да</strong>' : 'Нет'}</td>` : ''}</tr>`;
+        }).join('')}</tbody></table></div>`}
+    </section>`;
 }
 
 function rowEvidence(report) {
@@ -158,7 +199,7 @@ function rowEvidence(report) {
   if (!lines.length) return '<p>Состав строк совпадает.</p>';
   const left = new Map(result.statuses?.before.map(row => [row.id, row.status]));
   const right = new Map(result.statuses?.after.map(row => [row.id, row.status]));
-  return `<div class="table-wrap"><table><thead><tr><th>Заказ</th><th>Сумма</th><th>${result.statuses ? 'Статус в исходной таблице' : 'Статус в отчёте'}</th><th>Изменение</th></tr></thead>
+  return `<div class="table-wrap"><table aria-label="Изменившиеся строки отчёта"><thead><tr><th>Заказ</th><th>Сумма</th><th>${result.statuses ? 'Статус в исходной таблице' : 'Статус в отчёте'}</th><th>Изменение</th></tr></thead>
     <tbody>${lines.map(([r, why]) => {
       const status = result.statuses ? `${left.get(r.id) ?? '∅'} → ${right.get(r.id) ?? '∅'}` : r.status;
       return `<tr><td>#${r.id}</td><td>${esc(money(r.amount, report.unit))}</td><td><code>${esc(status)}</code></td><td>${esc(why)}</td></tr>`;
@@ -186,6 +227,7 @@ function run(then) {
   askId++;
   selected = 0;
   tab = 'summary';
+  tableMode = 'source';
   state = 'running';
   render();
   worker = new Worker(new URL('./audit.worker.js', import.meta.url), { type: 'module' });
@@ -289,7 +331,7 @@ function explain(action) {
 app.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
-  const { action, report, tab: next, prompt } = button.dataset;
+  const { action, report, tab: next, prompt, table } = button.dataset;
   if (action === 'run') run();
   if (action === 'edit') document.querySelector('#inputs').showModal();
   if (action === 'close') document.querySelector('#inputs').close();
@@ -300,6 +342,11 @@ app.addEventListener('click', event => {
     openTab('evidence');
   }
   if (next) openTab(next);
+  if (table) {
+    tableMode = table;
+    render();
+    document.querySelector(`[data-table="${table}"]`)?.focus();
+  }
   if (prompt && state !== 'running') {
     document.querySelector('#question').value = prompt;
     document.querySelector('#ask-form').requestSubmit();

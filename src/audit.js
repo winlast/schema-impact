@@ -73,7 +73,12 @@ async function sourceStatuses(db, sql) {
       const ids = new Set(rows.map(({ id }) => id));
       if (ids.size !== rows.length || rows.some(({ id, status }) =>
         !Number.isSafeInteger(id) || typeof status !== 'string')) return null;
-      return rows.map(({ id, status }) => ({ id, status }));
+      return rows.map(({ id, status, amount, shipped_on }) => ({
+        id,
+        status,
+        ...(Number.isSafeInteger(amount) && { amount }),
+        ...(typeof shipped_on === 'string' && { shipped_on })
+      }));
     });
   } catch {
     return null;
