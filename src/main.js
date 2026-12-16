@@ -56,7 +56,7 @@ function render() {
         </div>
         ${workspace()}
       </section>
-      ${result?.reports.length ? assistantPanel() : ''}
+      ${assistantPanel()}
       <footer><span>Учебная база · Синтетические данные</span><span>ТОП ИТ · МГТУ им. Н. Э. Баумана</span></footer>
     </main>
     <dialog id="inputs"><form id="edit-form">
@@ -150,13 +150,13 @@ function rowEvidence(report) {
 function assistantPanel() {
   return `<section class="workspace assist"><div class="section-top"><div><h2>Разбор с агентом</h2>
     <p>${modelName ? `Маршрутизация вопросов · ${esc(modelName)}` : 'Локальный классификатор вопросов'}</p></div></div>
-    <form id="ask-form"><label for="question">Вопрос по текущему прогону</label><div class="prompt">
-    <input id="question" maxlength="500" required placeholder="Какой заказ выпал из отчёта?"><button class="secondary" type="submit">Спросить</button></div></form>
-    <div class="suggestions">${Object.entries(actions).map(([id, name]) => `<button class="secondary" data-ask="${id}">${name}</button>`).join('')}</div>
+      <form id="ask-form"><label for="question">Вопрос по выбранному сценарию</label><div class="prompt">
+    <input id="question" maxlength="500" required placeholder="Какой заказ выпал из отчёта?"><button class="secondary" type="submit" ${state === 'running' ? 'disabled' : ''}>Спросить</button></div></form>
+    ${result?.reports.length ? `<div class="suggestions">${Object.entries(actions).map(([id, name]) => `<button class="secondary" data-ask="${id}">${name}</button>`).join('')}</div>` : ''}
     <div aria-live="polite">${answer ? `<p class="answer">${esc(answer)}</p>` : ''}</div></section>`;
 }
 
-function run() {
+function run(then) {
   if (worker) return;
   result = null;
   failure = '';
@@ -174,7 +174,11 @@ function run() {
     state = 'idle';
     result = data ?? null;
     failure = error ?? '';
-    render();
+    if (then && result?.reports.length) then();
+    else {
+      if (then) answer = 'Для ответа сначала нужен успешный прогон PostgreSQL.';
+      render();
+    }
   };
   worker.onmessage = ({ data }) => complete(data);
   worker.onerror = event => complete({ error: event.message || 'Не удалось запустить PostgreSQL.' });
@@ -299,11 +303,18 @@ app.addEventListener('submit', async event => {
     render();
     const { action, model } = await plan(question, Boolean(modelName));
     if (id !== askId) return;
-    answer = action
-      ? `${explain(action)} Маршрут (${model}): ${actions[action].toLowerCase()}.`
-      : 'Уточните, что разобрать: влияние на отчёты, строки или варианты исправления.';
-    if (action) openTab(action === 'impact' ? 'summary' : action);
-    else render();
+    if (!action) {
+      answer = 'Уточните, что разобрать: влияние на отчёты, строки или варианты исправления.';
+      render();
+    } else if (result?.reports.length) {
+      answer = `${explain(action)} Маршрут (${model}): ${actions[action].toLowerCase()}.`;
+      openTab(action === 'impact' ? 'summary' : action);
+    } else {
+      run(() => {
+        answer = `${explain(action)} Маршрут (${model}): ${actions[action].toLowerCase()}. Агент запустил проверку PostgreSQL для ответа.`;
+        openTab(action === 'impact' ? 'summary' : action);
+      });
+    }
   }
 });
 
