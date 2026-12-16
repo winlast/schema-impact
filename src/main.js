@@ -27,18 +27,21 @@ const tabs = [
   ['summary', 'Сравнение'], ['evidence', 'Доказательства'], ['repair', 'Исправления'],
   ['lineage', 'Зависимости'], ['journal', 'Журнал']
 ];
+const people = ['Станислав Синявский', 'Станислава Галюк', 'Кирилл Теплицкий',
+  'Анастасия Санина', 'Артемий Летуновский', 'Александр Бабичев'];
 
 function render() {
   app.innerHTML = `
     <header class="topbar"><div class="top-inner">
-      <a class="brand" href="/" aria-label="Schema Impact, начало"><span class="mark" aria-hidden="true">SI</span><strong>Schema Impact</strong></a>
-      <div class="top-meta"><span>SuperPuper</span><a href="https://github.com/winlast/schema-impact" target="_blank" rel="noopener">GitHub ↗</a></div>
+      <a class="brand" href="/" aria-label="Schema Impact, начало"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><strong>Schema Impact</strong></a>
+      <nav class="top-meta" aria-label="Навигация"><a href="#review">Проверка</a><a href="#team">Команда</a><a class="repo-link" href="https://github.com/winlast/schema-impact" target="_blank" rel="noopener">GitHub ↗</a></nav>
     </div></header>
     <main>
       <section class="intro">
-        <div><p class="eyebrow">РЕВЬЮ МИГРАЦИЙ POSTGRESQL</p>
-        <h1>Что изменится<br>в отчётах?</h1>
-        <p>Проверьте миграцию на учебной копии и проследите, какие строки повлияли на итог.</p></div>
+        <div class="intro-copy">
+        <h1>Проверка отчётов<br>после миграции</h1>
+        <p>Один запрос, две версии базы. PostgreSQL покажет, где изменилась сумма или состав строк.</p>
+        <ol class="flow" aria-label="Этапы проверки"><li>Исходный SQL</li><li>Миграция</li><li>Сравнение</li></ol></div>
         <div class="runbox">
           <label for="scenario">Сценарий</label>
           <select id="scenario" ${state === 'running' ? 'disabled' : ''}>
@@ -49,6 +52,7 @@ function render() {
           <button type="button" class="primary" data-action="run" ${state === 'running' ? 'disabled' : ''}>${state === 'running' ? 'Выполняем запросы…' : 'Проверить миграцию <span aria-hidden="true">→</span>'}</button>
         </div>
       </section>
+      <div class="review-grid" id="review">
       <section class="workspace" aria-busy="${state === 'running'}">
         <div class="section-top"><div><h2>Проверка отчётности</h2><p>${esc(current.contract)}</p></div>
           <div class="tools"><button class="secondary" data-action="edit" ${state === 'running' ? 'disabled' : ''}>Входные данные</button>
@@ -57,7 +61,14 @@ function render() {
         ${workspace()}
       </section>
       ${assistantPanel()}
-      <footer><span>Учебная база · Синтетические данные</span><span>ТОП ИТ · МГТУ им. Н. Э. Баумана</span></footer>
+      </div>
+      <footer id="team">
+        <div><h2>SuperPuper</h2><p>МГТУ им. Н. Э. Баумана · ИУ5-31Б · Трек C</p>
+        <ul class="team-list">${people.map((name, i) => `<li>${name}${i === 0 ? ' <small>капитан</small>' : ''}</li>`).join('')}</ul></div>
+        <div class="contact"><h3>Контакты капитана</h3><a href="mailto:ssd-tula@mail.ru">ssd-tula@mail.ru</a>
+        <a href="https://t.me/winlast" target="_blank" rel="noopener">Telegram @winlast ↗</a>
+        <a href="https://github.com/winlast/schema-impact" target="_blank" rel="noopener">winlast/schema-impact ↗</a></div>
+      </footer>
     </main>
     <dialog id="inputs"><form id="edit-form">
       <div class="section-top"><h2>Входные данные</h2><button class="secondary" type="button" data-action="close">Закрыть</button></div>
@@ -65,6 +76,7 @@ function render() {
       <label for="contract">Бизнес-правило</label><input id="contract" value="${esc(current.contract)}" required maxlength="500">
       <label for="migration">Миграция SQL</label><textarea id="migration" rows="6" required maxlength="24000" spellcheck="false">${esc(current.migration)}</textarea>
       <label for="seed">Исходная схема и данные</label><textarea id="seed" rows="5" required maxlength="32000" spellcheck="false">${esc(current.seed)}</textarea>
+      <label for="statusEvidence">Запрос статусов в исходной таблице (необязательно)</label><textarea id="statusEvidence" rows="2" maxlength="4000" spellcheck="false">${esc(current.statusEvidence)}</textarea>
       <label for="reports">Отчёты и варианты исправлений (JSON)</label><textarea id="reports" rows="6" required maxlength="32000" spellcheck="false">${esc(JSON.stringify(current.reports, null, 2))}</textarea>
       <div class="tools"><button class="primary" type="submit">Проверить свой сценарий</button><button class="secondary" type="button" data-action="download-input">Скачать входные данные</button></div>
       <label class="file-label">Загрузить сохранённый сценарий <input id="import-input" type="file" accept=".json,application/json"></label>
@@ -130,6 +142,7 @@ function tabContent() {
     ${[report.before, report.after].filter(s => s.error || s.witnessError)
       .map(s => `<p class="error-text"><code>${esc(s.error?.code)}</code> ${esc((s.error ?? s.witnessError).message)}</p>`).join('')}
     ${rowEvidence(report)}
+    ${result.statuses && current.statusEvidence ? `<details><summary>SQL проверки исходных статусов</summary><pre>${esc(current.statusEvidence)}</pre></details>` : ''}
     <details open><summary>SQL отчёта</summary><pre>${esc(report.sql)}</pre></details>
     <details><summary>SQL миграции</summary><pre>${esc(current.migration)}</pre></details>`;
 }
@@ -143,8 +156,13 @@ function rowEvidence(report) {
     ...changed.map(({ before, after }) => [after, `Было: ${money(before.amount, report.unit)}, ${before.status}`])
   ];
   if (!lines.length) return '<p>Состав строк совпадает.</p>';
-  return `<div class="table-wrap"><table><thead><tr><th>Заказ</th><th>Сумма</th><th>Статус</th><th>Изменение</th></tr></thead>
-    <tbody>${lines.map(([r, why]) => `<tr><td>#${r.id}</td><td>${esc(money(r.amount, report.unit))}</td><td><code>${esc(r.status)}</code></td><td>${esc(why)}</td></tr>`).join('')}</tbody></table></div>`;
+  const left = new Map(result.statuses?.before.map(row => [row.id, row.status]));
+  const right = new Map(result.statuses?.after.map(row => [row.id, row.status]));
+  return `<div class="table-wrap"><table><thead><tr><th>Заказ</th><th>Сумма</th><th>${result.statuses ? 'Статус в исходной таблице' : 'Статус в отчёте'}</th><th>Изменение</th></tr></thead>
+    <tbody>${lines.map(([r, why]) => {
+      const status = result.statuses ? `${left.get(r.id) ?? '∅'} → ${right.get(r.id) ?? '∅'}` : r.status;
+      return `<tr><td>#${r.id}</td><td>${esc(money(r.amount, report.unit))}</td><td><code>${esc(status)}</code></td><td>${esc(why)}</td></tr>`;
+    }).join('')}</tbody></table></div>`;
 }
 
 function assistantPanel() {
@@ -152,7 +170,11 @@ function assistantPanel() {
     <p>${modelName ? `Маршрутизация вопросов · ${esc(modelName)}` : 'Локальный классификатор вопросов'}</p></div></div>
       <form id="ask-form"><label for="question">Вопрос по выбранному сценарию</label><div class="prompt">
     <input id="question" maxlength="500" required placeholder="Какой заказ выпал из отчёта?"><button class="secondary" type="submit" ${state === 'running' ? 'disabled' : ''}>Спросить</button></div></form>
-    ${result?.reports.length ? `<div class="suggestions">${Object.entries(actions).map(([id, name]) => `<button class="secondary" data-ask="${id}">${name}</button>`).join('')}</div>` : ''}
+    <div class="suggestions">
+      <button class="secondary" data-prompt="Какие записи пропали из выборки?">Какие строки выпали?</button>
+      <button class="secondary" data-prompt="Какие показатели поменялись после миграции?">Что изменилось?</button>
+      <button class="secondary" data-prompt="Какой из вариантов исправления принят?">Какой вариант прошёл?</button>
+    </div>
     <div aria-live="polite">${answer ? `<p class="answer">${esc(answer)}</p>` : ''}</div></section>`;
 }
 
@@ -199,6 +221,7 @@ function validateInput(input) {
   const text = value => typeof value === 'string' && value.trim().length > 0;
   const optionalText = value => value == null || text(value);
   if (!input || ![input.contract, input.seed, input.migration].every(text)
+      || !optionalText(input.statusEvidence)
       || !Array.isArray(input.reports) || input.reports.length < 1 || input.reports.length > 12) return false;
   const ids = new Set(input.reports.map(r => r?.id));
   return ids.size === input.reports.length && input.reports.every(r =>
@@ -217,6 +240,7 @@ app.addEventListener('change', async ({ target }) => {
       const input = data.input ?? data;
       if (!validateInput(input)) throw new Error('Файл не соответствует формату учебного сценария.');
       for (const id of ['contract', 'migration', 'seed']) document.querySelector('#' + id).value = input[id];
+      document.querySelector('#statusEvidence').value = input.statusEvidence ?? '';
       document.querySelector('#reports').value = JSON.stringify(input.reports, null, 2);
       errorLabel.textContent = '';
     } catch (error) {
@@ -265,7 +289,7 @@ function explain(action) {
 app.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
-  const { action, report, tab: next, ask } = button.dataset;
+  const { action, report, tab: next, prompt } = button.dataset;
   if (action === 'run') run();
   if (action === 'edit') document.querySelector('#inputs').showModal();
   if (action === 'close') document.querySelector('#inputs').close();
@@ -276,9 +300,9 @@ app.addEventListener('click', event => {
     openTab('evidence');
   }
   if (next) openTab(next);
-  if (ask) {
-    answer = explain(ask);
-    openTab(ask === 'impact' ? 'summary' : ask);
+  if (prompt && state !== 'running') {
+    document.querySelector('#question').value = prompt;
+    document.querySelector('#ask-form').requestSubmit();
   }
 });
 
@@ -287,6 +311,7 @@ app.addEventListener('submit', async event => {
   if (event.target.id === 'edit-form') {
     try {
       const input = Object.fromEntries(['contract', 'seed', 'migration'].map(id => [id, document.querySelector('#' + id).value]));
+      input.statusEvidence = document.querySelector('#statusEvidence').value.trim() || undefined;
       input.reports = JSON.parse(document.querySelector('#reports').value);
       if (!validateInput(input)) throw new Error('Проверьте структуру JSON. Нужны учебная схема, миграция, правило и от 1 до 12 отчётов.');
       current = { ...input, id: 'custom', name: 'Свой сценарий', description: 'Пользовательская учебная схема и SQL.' };

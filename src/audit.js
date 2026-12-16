@@ -64,6 +64,22 @@ function classify(report, before, after) {
   return 'stable';
 }
 
+async function sourceStatuses(db, sql) {
+  if (!sql) return null;
+  try {
+    return await db.transaction(async tx => {
+      await tx.exec('SET TRANSACTION READ ONLY');
+      const { rows } = await tx.query(sql);
+      const ids = new Set(rows.map(({ id }) => id));
+      if (ids.size !== rows.length || rows.some(({ id, status }) =>
+        !Number.isSafeInteger(id) || typeof status !== 'string')) return null;
+      return rows.map(({ id, status }) => ({ id, status }));
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function audit(scenario, PGlite) {
   const started = Date.now();
   const trace = [];
@@ -88,6 +104,7 @@ export async function audit(scenario, PGlite) {
     for (const name of temporary.reverse()) await db.exec(`DROP VIEW "${name}"`);
     const before = [];
     for (const report of scenario.reports) before.push(await snapshot(db, report.sql, report.witness));
+    const statusesBefore = await sourceStatuses(db, scenario.statusEvidence);
     trace.push(`Сняты зависимости pg_depend и результаты до миграции: ${scenario.reports.length} отч.`);
 
     try {
@@ -98,6 +115,7 @@ export async function audit(scenario, PGlite) {
         migrationError: errorInfo(error), reports: [], edges, reportViews };
     }
     trace.push('Миграция выполнена. Исходные SQL-запросы запущены повторно.');
+    const statusesAfter = await sourceStatuses(db, scenario.statusEvidence);
     const reports = [];
     for (const [index, report] of scenario.reports.entries()) {
       const baseline = before[index];
@@ -117,7 +135,8 @@ export async function audit(scenario, PGlite) {
     trace.push(candidates.length
       ? `Проверены варианты исправления: ${candidates.filter(candidate => candidate.accepted).length} из ${candidates.length} прошли проверку.`
       : 'Сформирован отчёт по выполненным проверкам.');
-    return { scenario: scenario.id, version, elapsedMs: Date.now() - started, trace, reports, edges, reportViews };
+    const statuses = statusesBefore && statusesAfter ? { before: statusesBefore, after: statusesAfter } : null;
+    return { scenario: scenario.id, version, elapsedMs: Date.now() - started, trace, reports, edges, reportViews, statuses };
   } finally {
     await db.close();
   }

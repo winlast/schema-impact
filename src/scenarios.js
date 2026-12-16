@@ -24,6 +24,7 @@ WHERE ${november}
 const total = `SELECT sum(amount)::integer AS value
 FROM orders WHERE ${november}`;
 const count = "SELECT count(status)::integer AS value FROM delivery_feed";
+const statusEvidence = "SELECT id, status FROM orders ORDER BY id";
 const statusMigration = `ALTER TABLE orders ALTER COLUMN status SET DEFAULT 'pending';
 UPDATE orders SET status = CASE status
   WHEN 'delivered' THEN 'delivered_full'
@@ -41,6 +42,7 @@ export const scenarios = [
     contract: 'В ноябрьский показатель входят только полностью поставленные заказы.',
     seed,
     migration: statusMigration,
+    statusEvidence,
     column: 'status',
     reports: [
       {
@@ -75,6 +77,7 @@ export const scenarios = [
     contract: 'Правило учёта частичных поставок неизвестно.',
     seed,
     migration: statusMigration,
+    statusEvidence,
     column: 'status',
     reports: [{ id: 'delivered', title: 'Поставки за ноябрь', unit: '₽', sql: full, witness, contract: 'unknown' }]
   },
@@ -86,6 +89,7 @@ export const scenarios = [
     seed: seed + '\nUPDATE orders SET amount = 100000 WHERE id = 102;',
     migration: `UPDATE orders SET status = CASE id
   WHEN 101 THEN 'partial' WHEN 102 THEN 'delivered' ELSE status END;`,
+    statusEvidence,
     column: 'status',
     reports: [{ id: 'delivered', title: 'Полностью поставлено за ноябрь', unit: '₽', sql: full, witness, contract: 'same' }]
   }

@@ -13,6 +13,8 @@ test('тихая регрессия, свидетельство и незави�
   assert.equal(delivery.before.value, 100000);
   assert.equal(delivery.after.value, 0);
   assert.deepEqual(delivery.difference.removed.map(row => row.id), [101]);
+  assert.equal(result.statuses.before.find(row => row.id === 101).status, 'delivered');
+  assert.equal(result.statuses.after.find(row => row.id === 101).status, 'delivered_full');
   assert.deepEqual(delivery.candidates.map(item => [item.result.value, item.accepted]), [[140000, false], [100000, true]]);
   assert.equal(total.outcome, 'stable');
   assert.equal(total.after.value, 200000);
