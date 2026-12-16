@@ -1,0 +1,14 @@
+{
+  "name": "schema-impact",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test",
+    "evidence": "node scripts/evidence.mjs"
+  },
+  "engines": { "node": ">=22.12" },
+  "packageManager": "pnpm@11.25.0",
+  "dependencies": { "@electric-sql/pglite": "0.6.3" }
+}
